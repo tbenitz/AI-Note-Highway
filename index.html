@@ -1,0 +1,529 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI Infinite Composer - Note Highway Edition</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
+    <style>
+        :root {
+            --bg-color: #0b0f19;
+            --card-bg: #151f32;
+            --accent-color: #3b82f6;
+            --text-main: #f8fafc;
+            --text-muted: #64748b;
+            --success: #10b981;
+            --warning: #f97316;
+        }
+
+        body {
+            font-family: system-ui, -apple-system, sans-serif;
+            background-color: var(--bg-color);
+            color: var(--text-main);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+            margin: 0;
+            padding: 10px;
+        }
+
+        .container {
+            background-color: var(--card-bg);
+            padding: 1.5rem;
+            border-radius: 1rem;
+            box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.5);
+            max-width: 550px;
+            width: 100%;
+            box-sizing: border-box;
+        }
+
+        h1 {
+            font-size: 1.5rem;
+            margin: 0 0 1rem 0;
+            text-align: center;
+            background: linear-gradient(to right, #60a5fa, #a78bfa);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+
+        /* Guitar Hero Style Canvas */
+        .highway-container {
+            position: relative;
+            width: 100%;
+            height: 260px;
+            background: #020617;
+            border: 2px solid #334155;
+            border-radius: 0.5rem;
+            overflow: hidden;
+            margin-bottom: 1rem;
+        }
+
+        canvas {
+            width: 100%;
+            height: 100%;
+            display: block;
+        }
+
+        /* Controls Layout */
+        .controls-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 0.75rem;
+            margin-bottom: 1rem;
+        }
+
+        .control-panel {
+            background: rgba(0, 0, 0, 0.25);
+            padding: 0.5rem 0.75rem;
+            border-radius: 0.5rem;
+            border: 1px solid #1e293b;
+        }
+
+        label {
+            display: block;
+            font-size: 0.75rem;
+            color: var(--text-muted);
+            margin-bottom: 0.25rem;
+            font-weight: 600;
+            text-transform: uppercase;
+        }
+
+        select {
+            width: 100%;
+            background: #1e293b;
+            color: white;
+            border: 1px solid #334155;
+            padding: 0.4rem;
+            border-radius: 0.25rem;
+            cursor: pointer;
+            font-size: 0.85rem;
+        }
+
+        .btn-group {
+            display: flex;
+            gap: 0.5rem;
+            margin-bottom: 1rem;
+        }
+
+        button {
+            flex: 1;
+            color: white;
+            border: none;
+            padding: 0.65rem;
+            font-size: 0.85rem;
+            font-weight: 700;
+            border-radius: 0.375rem;
+            cursor: pointer;
+            transition: all 0.15s ease-in-out;
+            text-transform: uppercase;
+        }
+
+        #playBtn { background-color: var(--accent-color); }
+        #playBtn.playing { background-color: #ef4444; }
+        #nextBtn { background-color: #6b21a8; }
+        #nextBtn:hover:not(:disabled) { background-color: #8b5cf6; }
+        #recordBtn { background-color: #475569; }
+        #recordBtn.recording { background-color: var(--warning); animation: pulse 1.5s infinite; }
+        button:disabled { opacity: 0.3; cursor: not-allowed; }
+
+        .status-display {
+            background-color: rgba(0, 0, 0, 0.4);
+            padding: 0.75rem;
+            border-radius: 0.5rem;
+            font-family: monospace;
+            font-size: 0.8rem;
+            border: 1px solid #1e293b;
+        }
+
+        .status-line {
+            margin: 0.25rem 0;
+            display: flex;
+            justify-content: space-between;
+        }
+
+        .value { color: var(--success); font-weight: bold; }
+
+        @keyframes pulse {
+            0% { opacity: 1; }
+            50% { opacity: 0.6; }
+            100% { opacity: 1; }
+        }
+    </style>
+</head>
+<body>
+
+    <div class="container">
+        <h1>AI Composer: Note Highway</h1>
+
+        <div class="highway-container">
+            <canvas id="highwayCanvas"></canvas>
+        </div>
+
+        <div class="controls-grid">
+            <div class="control-panel">
+                <label for="mutationInterval">Mutation Window</label>
+                <select id="mutationInterval" onchange="updateMutationInterval()">
+                    <option value="2">2 Measures (Fast)</option>
+                    <option value="4" selected>4 Measures</option>
+                    <option value="8">8 Measures</option>
+                    <option value="16">16 Measures</option>
+                    <option value="32">32 Measures</option>
+                    <option value="64">64 Measures</option>
+                    <option value="128">128 Measures (Extended)</option>
+                </select>
+            </div>
+            <div class="control-panel">
+                <label>Manual Override</label>
+                <button id="nextBtn" onclick="forceImmediateMutation()" disabled style="width:100%; padding: 0.4rem;">Mutate Now ⚡</button>
+            </div>
+        </div>
+
+        <div class="btn-group">
+            <button id="playBtn" onclick="togglePlayback()">Start Engine</button>
+            <button id="recordBtn" onclick="toggleRecording()" disabled>Record Capture</button>
+        </div>
+
+        <div class="status-display">
+            <div class="status-line"><span>Status Frame:</span><span id="status">System Idle</span></div>
+            <div class="status-line"><span>Key / Mode:</span><span id="currentKey">-</span></div>
+            <div class="status-line"><span>Clock BPM:</span><span id="currentBPM">-</span></div>
+            <div class="status-line"><span>AI Narrative state:</span><span id="currentSection">-</span></div>
+            <div class="status-line"><span>Measure Timeline:</span><span id="measureCount">0 / 4</span></div>
+        </div>
+    </div>
+
+    <script>
+        const KEYS = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+        const SCALES = {
+            naturalMinor: [0, 2, 3, 5, 7, 8, 10],
+            minorPentatonic: [0, 3, 5, 7, 10],
+            majorPentatonic: [0, 2, 4, 7, 9],
+            dorian: [0, 2, 3, 5, 7, 9, 10]
+        };
+        const PROGRESSIONS = [[0, 4, 5, 3], [0, 5, 3, 4], [5, 3, 0, 4], [0, 3, 6, 5]];
+
+        let isPlaying = false;
+        let isRecording = false;
+        let currentScaleName = 'naturalMinor';
+        let rootKey = 'Am';
+        let currentBpm = 110;
+        let activeProgression = PROGRESSIONS[0];
+        let chordIndex = 0;
+        let absoluteMeasures = 0;
+        let userMutationSetting = 4;
+
+        // Recording Assets
+        let mediaRecorder;
+        let recordedChunks = [];
+        const recorderDestination = Tone.getContext().createMediaStreamDestination();
+
+        // 2D Canvas Highway System Parameters
+        const canvas = document.getElementById('highwayCanvas');
+        const ctx = canvas.getContext('2d');
+        let activeVisualNotes = [];
+        let hitLineY = 220; // Target visual baseline intersection
+
+        // 4 Columns: 0=Melody (Green), 1=Chord (Red), 2=Bass (Yellow), 3=Percussion Accent (Blue)
+        const LANE_COLORS = ['#10b981', '#ef4444', '#f59e0b', '#3b82f6'];
+
+        // --- AUDIO INSTRUMENTS SETUP ---
+        const padSynth = new Tone.PolySynth(Tone.Synth, {
+            oscillator: { type: 'triangle' },
+            envelope: { attack: 0.8, decay: 0.4, sustain: 0.8, release: 1.0 }
+        }).connect(recorderDestination).toDestination();
+        padSynth.volume.value = -18;
+
+        const leadSynth = new Tone.MonoSynth({
+            oscillator: { type: 'sine' },
+            envelope: { attack: 0.02, decay: 0.15, sustain: 0.4, release: 0.2 },
+            filterEnvelope: { attack: 0.01, decay: 0.1, sustain: 0.5, baseFrequency: 1000 }
+        }).connect(recorderDestination).toDestination();
+        leadSynth.volume.value = -10;
+
+        const bassSynth = new Tone.MonoSynth({
+            oscillator: { type: 'sawtooth' },
+            envelope: { attack: 0.04, decay: 0.2, sustain: 0.7, release: 0.3 },
+            filter: { Q: 1, type: 'lowpass', frequency: 220 }
+        }).connect(recorderDestination).toDestination();
+        bassSynth.volume.value = -12;
+
+        const tickDrum = new Tone.MembraneSynth({
+            envelope: { attack: 0.001, decay: 0.1, sustain: 0, release: 0.1 }
+        }).connect(recorderDestination).toDestination();
+        tickDrum.volume.value = -18;
+
+        // --- TRANSFORMATION & MATH CAPTURE ---
+        function getNoteFromScale(degree, scaleType, root, octave) {
+            const rootIdx = KEYS.indexOf(root);
+            const scalePattern = SCALES[scaleType];
+            const normalizedDegree = ((degree % scalePattern.length) + scalePattern.length) % scalePattern.length;
+            const octaveOffset = Math.floor(degree / scalePattern.length);
+            const semitoneStep = scalePattern[normalizedDegree];
+            return KEYS[(rootIdx + semitoneStep) % 12] + (octave + octaveOffset + Math.floor((rootIdx + semitoneStep) / 12));
+        }
+
+        // --- HIGHWAY GRAPHIC SCHEDULER CONTROLLERS ---
+        function queueVisualNote(laneIndex, executionTime, durationSec) {
+            const leadTime = 1.5; // Seconds in advance that notes spawn at top of highway
+            const speed = hitLineY / leadTime; // Pixels per second calculation
+            
+            activeVisualNotes.push({
+                lane: laneIndex,
+                spawnTime: executionTime - leadTime,
+                targetTime: executionTime,
+                duration: durationSec,
+                speed: speed,
+                y: 0,
+                height: Math.max(15, durationSec * speed)
+            });
+        }
+
+        // --- ENGINE SEQUENCER TRACKS ---
+        const chordLoop = new Tone.Loop((time) => {
+            const currentRoot = rootKey.replace('m', '');
+            const currentDegree = activeProgression[chordIndex];
+
+            const rootNote = getNoteFromScale(currentDegree, currentScaleName, currentRoot, 4);
+            const thirdNote = getNoteFromScale(currentDegree + 2, currentScaleName, currentRoot, 4);
+            const fifthNote = getNoteFromScale(currentDegree + 4, currentScaleName, currentRoot, 4);
+            const bassNote = getNoteFromScale(currentDegree, currentScaleName, currentRoot, 3);
+
+            const measureDuration = Tone.Time("1m").toSeconds();
+
+            // Fire Auditory Layers
+            padSynth.triggerAttackRelease([rootNote, thirdNote, fifthNote], "1m", time);
+            bassSynth.triggerAttackRelease(bassNote, "2n", time);
+
+            // Queue Canvas Visual Components ahead of time
+            queueVisualNote(1, time, measureDuration); // Chord Block
+            queueVisualNote(2, time, measureDuration / 2); // Bass Block
+
+            chordIndex = (chordIndex + 1) % activeProgression.length;
+            
+            if (chordIndex === 0) {
+                absoluteMeasures += activeProgression.length;
+                updateMeasureTrackingUI();
+                
+                if (absoluteMeasures % userMutationSetting === 0) {
+                    mutateCompositionStructure();
+                }
+            }
+        }, "1m");
+
+        let noteMemory = 4;
+        const melodyLoop = new Tone.Loop((time) => {
+            // Procedural rhythmic metric checks: 15% chance to output a backing percussion hit instead
+            if (Math.random() < 0.15) {
+                tickDrum.triggerAttackRelease("C1", "16n", time);
+                queueVisualNote(3, time, Tone.Time("16n").toSeconds());
+                return;
+            }
+            if (Math.random() < 0.25) return; // Silent beat rest optimization
+
+            const currentRoot = rootKey.replace('m', '');
+            noteMemory += Math.random() > 0.5 ? (Math.random() > 0.5 ? 1 : 2) : (Math.random() > 0.5 ? -1 : -2);
+            if (noteMemory > 13) noteMemory = 6;
+            if (noteMemory < 0) noteMemory = 3;
+
+            const targetMelodyNote = getNoteFromScale(noteMemory, currentScaleName, currentRoot, 5);
+            const noteLen = Math.random() > 0.7 ? "4n" : "8n";
+            const durationSeconds = Tone.Time(noteLen).toSeconds();
+
+            leadSynth.triggerAttackRelease(targetMelodyNote, noteLen, time);
+            queueVisualNote(0, time, durationSeconds);
+        }, "8n");
+
+        // --- ANIMATION REFRESH CYCLE (Canvas Render Loop) ---
+        function resizeCanvas() {
+            canvas.width = canvas.parentElement.clientWidth;
+            canvas.height = canvas.parentElement.clientHeight;
+            hitLineY = canvas.height * 0.85;
+        }
+        window.addEventListener('resize', resizeCanvas);
+        resizeCanvas();
+
+        function renderNoteHighway() {
+            if (!ctx) return;
+            requestAnimationFrame(renderNoteHighway);
+
+            // Redraw background elements
+            ctx.fillStyle = '#020617';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            const laneWidth = canvas.width / 4;
+
+            // Draw Perspective 3D Illusion Separator Gridlines
+            ctx.strokeStyle = '#1e293b';
+            ctx.lineWidth = 2;
+            for (let i = 1; i < 4; i++) {
+                ctx.beginPath();
+                ctx.moveTo(i * laneWidth, 0);
+                ctx.lineTo(i * laneWidth, canvas.height);
+                ctx.stroke();
+            }
+
+            // Draw Target "Hit Line" Bar (Guitar Hero Strike Zone)
+            ctx.strokeStyle = '#334155';
+            ctx.lineWidth = 4;
+            ctx.beginPath();
+            ctx.moveTo(0, hitLineY);
+            ctx.lineTo(canvas.width, hitLineY);
+            ctx.stroke();
+
+            // Draw Target Target Receptors
+            for (let i = 0; i < 4; i++) {
+                ctx.fillStyle = 'rgba(30, 41, 59, 0.5)';
+                ctx.strokeStyle = LANE_COLORS[i];
+                ctx.lineWidth = 2;
+                ctx.beginPath();
+                ctx.arc(i * laneWidth + laneWidth / 2, hitLineY, 14, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.stroke();
+            }
+
+            // Read Clock Time to correctly align moving notes down spatial axis
+            const curAudioTime = Tone.now();
+
+            // Render and filter processing arrays
+            activeVisualNotes = activeVisualNotes.filter(note => {
+                // Calculate position based on the audio time delta
+                const elapsedSinceSpawn = curAudioTime - note.spawnTime;
+                note.y = elapsedSinceSpawn * note.speed - note.height;
+
+                // Highlight active hit receptors when a note crosses the threshold
+                if (curAudioTime >= note.targetTime && curAudioTime <= note.targetTime + note.duration) {
+                    ctx.fillStyle = LANE_COLORS[note.lane];
+                    ctx.beginPath();
+                    ctx.arc(note.lane * laneWidth + laneWidth / 2, hitLineY, 18, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+
+                // Render note block if visible within vertical viewing boundaries
+                if (note.y + note.height > 0 && note.y < canvas.height) {
+                    ctx.fillStyle = LANE_COLORS[note.lane];
+                    // Render rounded block objects
+                    ctx.beginPath();
+                    ctx.roundRect(note.lane * laneWidth + 10, note.y, laneWidth - 20, note.height, 6);
+                    ctx.fill();
+                    
+                    // Add bright interior shine layer
+                    ctx.fillStyle = 'rgba(255,255,255,0.2)';
+                    ctx.beginPath();
+                    ctx.roundRect(note.lane * laneWidth + 16, note.y + 2, laneWidth - 32, note.height - 4, 3);
+                    ctx.fill();
+                    return true;
+                }
+                return note.y < canvas.height; // Clean garbage collection dropouts
+            });
+        }
+        requestAnimationFrame(renderNoteHighway);
+
+        // --- MANAGEMENT INTERFACES ---
+        function updateMutationInterval() {
+            userMutationSetting = parseInt(document.getElementById('mutationInterval').value);
+            updateMeasureTrackingUI();
+        }
+
+        function updateMeasureTrackingUI() {
+            document.getElementById('measureCount').innerText = `${absoluteMeasures} / ${userMutationSetting}`;
+        }
+
+        function forceImmediateMutation() {
+            mutateCompositionStructure();
+            // Reset local execution frame trackers to snap instantly back to grid bounds
+            absoluteMeasures = 0;
+            updateMeasureTrackingUI();
+            document.getElementById('currentSection').innerText = "Manual AI Core Mutation! ⚡";
+        }
+
+        function mutateCompositionStructure() {
+            const roll = Math.random();
+            if (roll < 0.3) {
+                activeProgression = PROGRESSIONS[Math.floor(Math.random() * PROGRESSIONS.length)];
+                document.getElementById('currentSection').innerText = "Harmonic Chord Shift";
+            } else if (roll < 0.6) {
+                currentBpm = Math.floor(Math.random() * (130 - 90 + 1)) + 90;
+                Tone.Transport.bpm.value = currentBpm;
+                document.getElementById('currentBPM').innerText = currentBpm;
+                document.getElementById('currentSection').innerText = "Evolutionary Tempo Adjust";
+            } else {
+                const scales = Object.keys(SCALES);
+                currentScaleName = scales[Math.floor(Math.random() * scales.length)];
+                document.getElementById('currentKey').innerText = `${rootKey} (${currentScaleName})`;
+                document.getElementById('currentSection').innerText = "Scale Architecture Mutation";
+            }
+        }
+
+        // --- PLAYBACK CONTROLLERS ---
+        async function togglePlayback() {
+            if (isPlaying) {
+                if (isRecording) toggleRecording();
+                Tone.Transport.stop();
+                chordLoop.stop();
+                melodyLoop.stop();
+                isPlaying = false;
+                activeVisualNotes = [];
+
+                document.getElementById('playBtn').innerText = "Start Engine";
+                document.getElementById('playBtn').classList.remove('playing');
+                document.getElementById('recordBtn').disabled = true;
+                document.getElementById('nextBtn').disabled = true;
+                document.getElementById('status').innerText = "System Halted";
+            } else {
+                await Tone.start();
+                resizeCanvas();
+                
+                rootKey = KEYS[Math.floor(Math.random() * KEYS.length)] + (Math.random() > 0.3 ? 'm' : '');
+                Tone.Transport.bpm.value = currentBpm;
+
+                document.getElementById('currentKey').innerText = `${rootKey} (${currentScaleName})`;
+                document.getElementById('currentBPM').innerText = currentBpm;
+                document.getElementById('currentSection').innerText = "Streaming Structural Intro Matrix";
+                document.getElementById('status').innerText = "Processing Tracks Live...";
+
+                chordIndex = 0;
+                absoluteMeasures = 0;
+                updateMeasureTrackingUI();
+
+                chordLoop.start(0);
+                melodyLoop.start(0);
+                Tone.Transport.start();
+
+                isPlaying = true;
+                document.getElementById('playBtn').innerText = "Stop Engine";
+                document.getElementById('playBtn').classList.add('playing');
+                document.getElementById('recordBtn').disabled = false;
+                document.getElementById('nextBtn').disabled = false;
+            }
+        }
+
+        function toggleRecording() {
+            const recBtn = document.getElementById('recordBtn');
+            if (!isRecording) {
+                recordedChunks = [];
+                mediaRecorder = new MediaRecorder(recorderDestination.stream);
+                mediaRecorder.ondataavailable = (e) => { if (e.data.size > 0) recordedChunks.push(e.data); };
+                mediaRecorder.onstop = () => {
+                    const blob = new Blob(recordedChunks, { type: 'audio/webm' });
+                    const url = URL.createObjectURL(blob);
+                    const a = document.createElement('a');
+                    a.href = url;
+                    a.download = `ai-highway-jam-${Date.now()}.webm`;
+                    a.click();
+                };
+                mediaRecorder.start();
+                isRecording = true;
+                recBtn.innerText = "Save Audio";
+                recBtn.classList.add('recording');
+            } else {
+                mediaRecorder.stop();
+                isRecording = false;
+                recBtn.innerText = "Record Capture";
+                recBtn.classList.remove('recording');
+            }
+        }
+    </script>
+</body>
+</html>
